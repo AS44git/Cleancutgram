@@ -16,6 +16,10 @@ Fork of Feurstagram v454-0-0-13-77.
   refreshing), to be verified on device.
 
 ### Changed
+- **True black dark mode.** Dark mode's background is pure black (#000000) instead of
+  Instagram's dark blue-grey "Prism black" (#0C1014): in the colour resources and in the
+  Compose palettes (Messages inbox) and views that draw it directly. Raised surfaces
+  (search bar, chips, sheets) keep their greys.
 - **The permanent lock freezes Quoicouview mode.** With the lock on, a
   Quoicouview mode that was on can no longer be turned off, so Home stays off.
 - **Updater points at this fork** (`Brand.GITHUB_REPO`), and versions carry the

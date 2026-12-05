@@ -34,7 +34,7 @@ public final class Brand {
      * tag v454-0-0-13-77-3. Bump it for every release, so a fix shipped on the
      * same Instagram version is still offered as an update.
      */
-    public static final int REVISION = 1;
+    public static final int REVISION = 2;
 
     /** Whether {@link #GITHUB_REPO} points at a real repository yet. */
     public static boolean hasUpdateRepo() {
