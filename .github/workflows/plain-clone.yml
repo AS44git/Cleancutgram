@@ -1,0 +1,105 @@
+# Builds a PLAIN Instagram clone: stock Instagram with only the Clone and
+# Signature check bypass patches (no Cleancutgram features), package
+# com.instagram.android.plain, so it installs next to Instagram and Cleancutgram.
+# Published as a pre-release, so Cleancutgram's in-app updater never offers it.
+
+name: Plain clone
+
+on:
+  workflow_dispatch:
+    inputs:
+      stock_apk:
+        description: "Stock Instagram APK: release:NAME or a direct https:// link"
+        required: true
+        default: "release:stock-apk"
+      morphe_cli_version:
+        description: "Morphe CLI release tag"
+        required: false
+        default: "v1.20.0"
+
+permissions:
+  contents: write
+  packages: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # GitHub's Ubuntu runners ship the Android SDK (ANDROID_HOME); only the
+      # exact platform and build-tools versions are added.
+      - name: Install Android build tools
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Fetch the Morphe CLI and APKEditor
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p tools
+          gh release download "${{ inputs.morphe_cli_version }}" -R MorpheApp/morphe-cli -p 'morphe-*.jar' -D tools/
+          gh release download V1.4.9 -R REAndroid/APKEditor -p 'APKEditor-1.4.9.jar' -D tools/
+          ls -l tools
+
+      - name: Fetch the stock Instagram APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          file="$(bash .github/scripts/fetch-stock-apk.sh "${{ inputs.stock_apk }}")"
+          echo "STOCK_APK=$file" >> "$GITHUB_ENV"
+
+      - name: Restore the signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::KEYSTORE_BASE64 is not set. Releases must be signed with your own keystore."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > feurstagram.keystore
+          alias="$KEY_ALIAS"
+          if [ -z "$alias" ]; then
+            alias="$(keytool -list -v -keystore feurstagram.keystore -storepass "$KEYSTORE_PASS" \
+              | sed -n 's/^Alias name: //p' | head -1)"
+          fi
+          if [ -z "$alias" ]; then echo "::error::No key found in the keystore (is KEYSTORE_PASS right?)"; exit 1; fi
+          echo "signing with key alias: $alias"
+          echo "KEY_ALIAS_RESOLVED=$alias" >> "$GITHUB_ENV"
+
+      - name: Build the plain clone
+        env:
+          GITHUB_TOKEN: ${{ secrets.GPR_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          FEURSTAGRAM_KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+          FEURSTAGRAM_KEY_PASS: ${{ secrets.KEY_PASS }}
+          FEURSTAGRAM_KEY_ALIAS: ${{ env.KEY_ALIAS_RESOLVED }}
+        run: |
+          chmod +x build.sh gradlew
+          mkdir -p dist
+          ./build.sh "$STOCK_APK" --plain
+          aapt2="$(ls -t "$ANDROID_HOME"/build-tools/*/aapt2 | head -1)"
+          "$aapt2" dump badging feurstagram.apk | head -3
+          version="$("$aapt2" dump badging feurstagram.apk | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -1)"
+          tag="plain-clone-${version//./-}"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          mv feurstagram.apk "dist/instagram-plain-clone-${version//./-}.apk"
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+          ls -l dist
+
+      - name: Publish as a pre-release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" dist/*.apk dist/SHA256SUMS.txt --prerelease --title "$TAG" \
+            --notes "Plain Instagram clone: stock Instagram, no Cleancutgram features. Installs next to Instagram and Cleancutgram as 'IG Plain'."

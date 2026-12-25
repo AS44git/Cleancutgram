@@ -8,6 +8,8 @@
 # given Instagram APK with the local Morphe CLI, producing ./feurstagram.apk.
 #   --clone     install side-by-side as a separate package (com.instagram.android.feurstagram)
 #   --install   install the result on the connected ADB device
+#   --plain     stock Instagram as a clone: only the Clone and Signature check
+#               bypass patches, package com.instagram.android.plain, label "IG Plain"
 #   --debug     enable the Debug bridge patch: the settings become drivable over
 #               ADB broadcasts (see extensions/.../DebugBridge.java). Never ship it.
 #
@@ -76,11 +78,13 @@ APK=""
 CLONE=0
 INSTALL=0
 DEBUG=0
+PLAIN=0
 for arg in "$@"; do
     case "$arg" in
         --clone) CLONE=1 ;;
         --install) INSTALL=1 ;;
         --debug) DEBUG=1 ;;
+        --plain) PLAIN=1 ;;
         *) APK="$arg" ;;
     esac
 done
@@ -139,7 +143,13 @@ echo "==> [2/3] Applying to $(basename "$APK")"
 REPORT="$DIR/build/patch-report.json"
 mkdir -p "$DIR/build"
 ARGS=(-jar "$CLI" patch -p "$MPP" -f -r "$REPORT" -o "$OUT")
-[ "$CLONE" -eq 1 ] && ARGS+=(-e "Clone")
+if [ "$PLAIN" -eq 1 ]; then
+    # Nothing but what a re-signed clone needs to log in and sit next to Instagram.
+    ARGS+=(--exclusive -e "Signature check bypass" -e "Clone"
+        -OpackageName=com.instagram.android.plain -OappName="IG Plain")
+elif [ "$CLONE" -eq 1 ]; then
+    ARGS+=(-e "Clone")
+fi
 [ "$DEBUG" -eq 1 ] && ARGS+=(-e "Debug bridge")
 
 # With a keystore password, defer signing to apksigner (the CLI can't read the
